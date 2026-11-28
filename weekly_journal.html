@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Weekly Journal</title>
+  <style>
+    /* Fixed universal box-sizing selector */
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #f6f7fb;
+      color: #1f2430;
+    }
+
+    main {
+      max-width: 760px;
+      margin: 32px auto;
+      padding: 0 16px;
+    }
+
+    h1 { margin: 0 0 6px; }
+
+    .muted {
+      color: #667085;
+      margin: 0 0 24px;
+    }
+
+    form, section {
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 14px;
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+
+    input, textarea {
+      width: 100%;
+      border: 1px solid #d0d5dd;
+      border-radius: 10px;
+      padding: 12px;
+      font: inherit;
+      color: inherit;
+      background: #fff;
+    }
+
+    input:focus, textarea:focus {
+      outline: 2px solid #4f46e5;
+      outline-offset: 1px;
+      border-color: #4f46e5;
+    }
+
+    textarea {
+      min-height: 180px;
+      resize: vertical;
+      line-height: 1.5;
+    }
+
+    .hint {
+      display: block;
+      margin-top: 8px;
+      color: #667085;
+      font-size: 0.95rem;
+    }
+
+    button {
+      cursor: pointer;
+      border: 0;
+      border-radius: 10px;
+      padding: 12px 16px;
+      background: #4f46e5;
+      color: white;
+      font-weight: 700;
+      font-family: inherit;
+      font-size: 0.95rem;
+      transition: opacity 0.15s ease;
+    }
+
+    button:hover { opacity: 0.92; }
+    button:active { opacity: 0.85; }
+
+    button.secondary {
+      background: #fee4e2;
+      color: #b42318;
+    }
+
+    button.neutral {
+      background: #f2f4f7;
+      color: #344054;
+    }
+
+    ul {
+      padding: 0;
+      margin: 0;
+      list-style: none;
+    }
+
+    li {
+      border-bottom: 1px solid #eef0f4;
+      padding: 14px 0;
+    }
+
+    li:last-child { border-bottom: 0; }
+
+    .entry-head {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      align-items: baseline;
+    }
+
+    .week { font-weight: 800; }
+
+    .updated {
+      color: #667085;
+      font-size: 0.85rem;
+    }
+
+    .text {
+      white-space: pre-wrap;
+      margin: 10px 0 12px;
+      line-height: 1.5;
+      word-break: break-word;
+    }
+
+    /* Custom confirmation modal matching the minimal card design */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 1000;
+    }
+
+    .modal-backdrop[hidden] {
+      display: none;
+    }
+
+    .modal-card {
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 14px;
+      padding: 20px;
+      width: 100%;
+      max-width: 400px;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+    }
+
+    .modal-message {
+      margin: 0 0 18px;
+      font-size: 1rem;
+      line-height: 1.5;
+      color: #1f2430;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+<!-- Main application container -->
+<main>
+  <h1>Weekly Journal</h1>
+  <p class="muted">One entry per week. Saved only in this browser.</p>
+
+  <!-- Weekly journal entry form -->
+  <form id="entryForm">
+    <label for="weekDate">Journal for week of</label>
+    <input type="date" id="weekDate" required>
+    <small class="hint" id="weekHint"></small>
+
+    <label for="entry" style="margin-top: 18px;">Entry</label>
+    <textarea id="entry" placeholder="How was the week? What changed? What are you grateful for?" required></textarea>
+
+    <button type="submit" style="margin-top: 14px;">Save weekly entry</button>
+  </form>
+
+  <!-- Saved entries list -->
+  <section>
+    <h2 style="margin-top: 0;">Entries</h2>
+    <ul id="entriesList"></ul>
+  </section>
+</main>
+
+<!-- In-page confirmation modal (replaces native browser confirm dialogs) -->
+<div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmMessage" hidden>
+  <div class="modal-card">
+    <p class="modal-message" id="confirmMessage"></p>
+    <div class="modal-actions">
+      <button type="button" class="neutral" id="confirmCancel">Cancel</button>
+      <button type="button" id="confirmOk">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = "weeklyJournal.entries.v1";
+
+const form = document.getElementById("entryForm");
+const dateInput = document.getElementById("weekDate");
+const entryInput = document.getElementById("entry");
+const hint = document.getElementById("weekHint");
+const list = document.getElementById("entriesList");
+
+// Modal DOM references
+const confirmModal = document.getElementById("confirmModal");
+const confirmMessage = document.getElementById("confirmMessage");
+const confirmCancel = document.getElementById("confirmCancel");
+const confirmOk = document.getElementById("confirmOk");
+
+let pendingConfirmResolve = null;
+
+/**
+ * Displays a styled in-page confirmation dialog and returns a Promise<boolean>.
+ */
+function askConfirmation(message, confirmLabel = "Confirm", isDanger = false) {
+  confirmMessage.textContent = message;
+  confirmOk.textContent = confirmLabel;
+  confirmOk.className = isDanger ? "secondary" : "";
+  confirmModal.hidden = false;
+  confirmOk.focus();
+
+  return new Promise((resolve) => {
+    pendingConfirmResolve = resolve;
+  });
+}
+
+function closeModal(result) {
+  confirmModal.hidden = true;
+  if (pendingConfirmResolve) {
+    const resolve = pendingConfirmResolve;
+    pendingConfirmResolve = null;
+    resolve(result);
+  }
+}
+
+confirmCancel.addEventListener("click", () => closeModal(false));
+confirmOk.addEventListener("click", () => closeModal(true));
+
+confirmModal.addEventListener("click", (e) => {
+  if (e.target === confirmModal) closeModal(false);
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !confirmModal.hidden) {
+    closeModal(false);
+  }
+});
+
+/** Zero-pads a number to two digits. */
+function pad(n) { return String(n).padStart(2, "0"); }
+
+/** Formats a Date object as a local YYYY-MM-DD string. */
+function localISO(d) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Parses a YYYY-MM-DD string into a local Date object. */
+function parseLocalDate(s) {
+  const [y, m, d] = s.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+/** Returns the Monday (start of week) for a given Date. */
+function mondayOf(date) {
+  const d = new Date(date);
+  const day = d.getDay(); // Sunday = 0
+  const diff = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diff);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+/** Formats an ISO date string into a readable local date. */
+function formatDate(iso) {
+  return parseLocalDate(iso).toLocaleDateString(undefined, {
+    weekday: "short",
+    year: "numeric",
+    month: "short",
+    day: "numeric"
+  });
+}
+
+/** Retrieves all saved entries from localStorage. */
+function getEntries() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+/** Persists the entries object to localStorage. */
+function saveEntries(entries) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  } catch (err) {
+    console.error("Failed to save entries to localStorage:", err);
+  }
+}
+
+/** Updates the live hint text below the date picker. */
+function updateHint() {
+  if (!dateInput.value) {
+    hint.textContent = "";
+    return;
+  }
+  const start = mondayOf(parseLocalDate(dateInput.value));
+  hint.textContent = `This belongs to the week starting ${formatDate(localISO(start))}.`;
+}
+
+/** Renders all saved entries sorted newest-first. */
+function render() {
+  const entries = getEntries();
+  const keys = Object.keys(entries).sort().reverse();
+  list.innerHTML = "";
+
+  if (keys.length === 0) {
+    list.innerHTML = "<li class='muted' style='margin: 0;'>No entries yet.</li>";
+    return;
+  }
+
+  for (const key of keys) {
+    const entry = entries[key];
+    const li = document.createElement("li");
+
+    const head = document.createElement("div");
+    head.className = "entry-head";
+
+    const week = document.createElement("div");
+    week.className = "week";
+    week.textContent = `Week of ${formatDate(key)}`;
+
+    const updated = document.createElement("div");
+    updated.className = "updated";
+    updated.textContent = entry.updatedAt
+      ? new Date(entry.updatedAt).toLocaleString()
+      : "";
+
+    const text = document.createElement("div");
+    text.className = "text";
+    text.textContent = entry.text;
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.className = "secondary";
+    deleteBtn.type = "button";
+    deleteBtn.textContent = "Delete";
+    deleteBtn.dataset.key = key;
+
+    head.append(week, updated);
+    li.append(head, text, deleteBtn);
+    list.appendChild(li);
+  }
+}
+
+// Handle saving a new or overwritten weekly entry
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = entryInput.value.trim();
+  if (!text || !dateInput.value) return;
+
+  const start = mondayOf(parseLocalDate(dateInput.value));
+  const key = localISO(start);
+  const entries = getEntries();
+
+  if (entries[key]) {
+    const ok = await askConfirmation(
+      "This week already has an entry. Overwrite it?",
+      "Overwrite",
+      false
+    );
+    if (!ok) return;
+  }
+
+  entries[key] = {
+    start: key,
+    text,
+    updatedAt: new Date().toISOString()
+  };
+
+  saveEntries(entries);
+  entryInput.value = "";
+  render();
+});
+
+// Update week hint as the date changes
+dateInput.addEventListener("input", updateHint);
+
+// Handle deleting an entry via event delegation
+list.addEventListener("click", async (e) => {
+  if (e.target.tagName !== "BUTTON") return;
+  const key = e.target.dataset.key;
+  if (!key) return;
+
+  const ok = await askConfirmation("Delete this weekly entry?", "Delete", true);
+  if (!ok) return;
+
+  const entries = getEntries();
+  delete entries[key];
+  saveEntries(entries);
+  render();
+});
+
+// Initialize default date to Monday of the current week and render entries
+const today = new Date();
+dateInput.value = localISO(mondayOf(today));
+updateHint();
+render();
+</script>
+</body>
+</html>
